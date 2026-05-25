@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>GJB8114 在线静态分析</title>
+  <style>
+    /* 与 Frontend(Vue3 + Tailwind 浅色蓝主题) 保持一致的色板:
+       slate-* 为中性灰阶, primary-* 为深蓝主色, 与 NavBar / UploadView
+       中使用的 hex 一一对应, 方便后续与 Tailwind 项目互通. */
+    :root {
+      --white: #ffffff;
+      --slate-50: #f8fafc;
+      --slate-100: #f1f5f9;
+      --slate-200: #e2e8f0;
+      --slate-300: #cbd5e1;
+      --slate-400: #94a3b8;
+      --slate-500: #64748b;
+      --slate-600: #475569;
+      --slate-700: #334155;
+      --slate-800: #1e293b;
+      --slate-900: #0f172a;
+
+      --primary-50:  #eff6ff;
+      --primary-100: #dbeafe;
+      --primary-500: #3b82f6;
+      --primary-600: #2563eb;
+      --primary-700: #1d4ed8;
+      --primary-800: #1e40af;
+      --primary-900: #1e3a8a;
+
+      --green-50:  #f0fdf4;
+      --green-100: #dcfce7;
+      --green-200: #bbf7d0;
+      --green-600: #16a34a;
+      --green-700: #15803d;
+
+      --red-50:  #fef2f2;
+      --red-100: #fee2e2;
+      --red-600: #dc2626;
+      --red-700: #b91c1c;
+
+      --yellow-50:  #fefce8;
+      --yellow-100: #fef9c3;
+      --yellow-200: #fef08a;
+      --yellow-600: #ca8a04;
+      --yellow-700: #a16207;
+
+      --shadow-sm: 0 1px 2px 0 rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 4px 6px -1px rgba(15, 23, 42, 0.08), 0 2px 4px -2px rgba(15, 23, 42, 0.04);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0;
+      background: var(--white);
+      color: var(--slate-900);
+      font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+            "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    a { color: var(--primary-600); text-decoration: none; }
+    a:hover { color: var(--primary-700); }
+
+    /* 与 Frontend/style.css 一致的浅色滚动条 */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: var(--slate-50); }
+    ::-webkit-scrollbar-thumb { background: var(--slate-300); border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--slate-400); }
+
+    /* ---------- 顶部导航 (对齐 NavBar.vue 的 brand + steps + meta 布局) ---------- */
+    .nav {
+      background: var(--white);
+      border-bottom: 1px solid var(--slate-200);
+      padding: 16px 24px;
+    }
+    .nav-inner {
+      max-width: 1280px; margin: 0 auto;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 16px; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-badge {
+      width: 32px; height: 32px; border-radius: 6px;
+      background: var(--primary-900); color: #fff;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 700;
+    }
+    .brand-title {
+      font-size: 18px; font-weight: 700; letter-spacing: -0.01em;
+      color: var(--slate-900);
+    }
+    .brand-sub { color: var(--slate-500); font-size: 12px; margin-top: 2px; font-weight: 500; }
+    .meta-chip {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 12px; border-radius: 999px;
+      background: var(--slate-100); color: var(--slate-900);
+      font-size: 12px; font-weight: 600;
+    }
+    .meta-chip .label { color: var(--slate-500); font-weight: 500; }
+
+    /* ---------- 页面主体 ---------- */
+    main {
+      max-width: 1280px; margin: 0 auto;
+      padding: 32px 24px 48px;
+      display: grid; grid-template-columns: 360px 1fr; gap: 28px;
+    }
+
+    /* ---------- 卡片 (UploadView 中的 rounded-xl + shadow-sm + slate 边框) ---------- */
+    .card {
+      background: var(--white);
+      border: 1px solid var(--slate-200);
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: var(--shadow-sm);
+    }
+    .card + .card { margin-top: 16px; }
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 12px; font-weight: 700;
+      color: var(--slate-500);
+      text-transform: uppercase; letter-spacing: 0.08em;
+    }
+
+    /* ---------- 上传区 (UploadView dashed dropzone) ---------- */
+    .drop {
+      display: block;
+      border: 2px dashed var(--slate-300);
+      border-radius: 10px;
+      padding: 24px 16px; text-align: center;
+      color: var(--slate-500); cursor: pointer;
+      background: var(--slate-50);
+      transition: border-color .15s, background-color .15s, color .15s;
+    }
+    .drop:hover, .drop.dragover {
+      border-color: var(--primary-600);
+      background: var(--primary-50);
+      color: var(--slate-700);
+    }
+    .drop input { display: none; }
+    .drop-icon {
+      width: 48px; height: 48px; margin: 0 auto 10px;
+      border-radius: 999px;
+      background: var(--slate-100); color: var(--slate-400);
+      display: flex; align-items: center; justify-content: center;
+      transition: background-color .15s, color .15s;
+    }
+    .drop:hover .drop-icon, .drop.dragover .drop-icon {
+      background: var(--primary-50); color: var(--primary-600);
+    }
+    .drop-title { font-weight: 700; color: var(--slate-700); margin-bottom: 4px; }
+    .drop-hint { font-size: 12px; color: var(--slate-500); }
+
+    .file-list { list-style: none; margin: 12px 0 0; padding: 0; max-height: 200px; overflow: auto; }
+    .file-list li {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 8px 12px; margin-bottom: 6px;
+      background: var(--white); border: 1px solid var(--slate-200);
+      border-radius: 8px; font-size: 13px;
+    }
+    .file-list .fname { color: var(--slate-700); font-weight: 600; }
+    .file-list .fsize { color: var(--slate-400); font-weight: 500; margin-left: 6px; font-size: 11.5px; }
+    .icon-btn {
+      background: transparent; border: 0; padding: 4px 6px; cursor: pointer;
+      color: var(--slate-400); border-radius: 6px;
+      transition: background-color .15s, color .15s;
+    }
+    .icon-btn:hover { color: var(--red-600); background: var(--red-50); }
+
+    /* ---------- 表单控件 ---------- */
+    .field { margin-bottom: 12px; }
+    .field:last-child { margin-bottom: 0; }
+    .field-label {
+      display: block; font-size: 12px; font-weight: 700;
+      color: var(--slate-700); margin-bottom: 6px;
+    }
+    .input {
+      width: 100%; padding: 8px 12px;
+      background: var(--white); color: var(--slate-900);
+      border: 1px solid var(--slate-200); border-radius: 8px;
+      font-size: 13px; transition: border-color .15s, box-shadow .15s;
+    }
+    .input::placeholder { color: var(--slate-400); }
+    .input:focus {
+      outline: none; border-color: var(--primary-500);
+      box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+    }
+    .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--slate-700); }
+    .checkbox-row input[type="checkbox"] {
+      width: 16px; height: 16px;
+      accent-color: var(--primary-600);
+    }
+
+    /* ---------- 按钮 (UploadView 的 primary-900 主按钮) ---------- */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 10px 16px; border-radius: 8px;
+      font-size: 13px; font-weight: 700; cursor: pointer;
+      border: 1px solid transparent; transition: background-color .15s, color .15s, border-color .15s;
+    }
+    .btn-primary {
+      background: var(--primary-900); color: #fff;
+      box-shadow: var(--shadow-md);
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-800); }
+    .btn-primary:disabled { background: var(--slate-300); cursor: not-allowed; box-shadow: none; }
+    .btn-block { width: 100%; }
+    .btn-ghost {
+      background: var(--slate-100); color: var(--slate-700);
+    }
+    .btn-ghost:hover { background: var(--slate-200); }
+
+    /* ---------- 状态文案 ---------- */
+    .status {
+      margin-top: 10px; min-height: 1.4em;
+      font-size: 12.5px; font-weight: 500; color: var(--slate-500);
+    }
+    .status.error { color: var(--red-600); font-weight: 600; }
+    .status.ok { color: var(--green-700); font-weight: 600; }
+
+    /* ---------- 汇总统计 (ResultView 的卡片格式) ---------- */
+    .stats {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px;
+    }
+    .stat {
+      background: var(--white);
+      border: 1px solid var(--slate-200);
+      border-radius: 10px; padding: 14px 16px;
+    }
+    .stat .k {
+      font-size: 10px; font-weight: 700;
+      color: var(--slate-400);
+      text-transform: uppercase; letter-spacing: 0.08em;
+    }
+    .stat .v {
+      font-size: 24px; font-weight: 800; margin-top: 6px;
+      color: var(--slate-900);
+    }
+    .stat.warn .v { color: var(--yellow-700); }
+    .stat.err  .v { color: var(--red-600); }
+    .stat.ok   .v { color: var(--green-700); }
+
+    /* ---------- 工具栏 + 搜索框 ---------- */
+    .toolbar {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 12px; gap: 12px; flex-wrap: wrap;
+    }
+    .toolbar h2 { margin: 0; }
+    .search input {
+      background: var(--white); color: var(--slate-900);
+      border: 1px solid var(--slate-200); border-radius: 8px;
+      padding: 8px 12px; font-size: 13px; min-width: 260px;
+    }
+    .search input:focus {
+      outline: none; border-color: var(--primary-500);
+      box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+    }
+
+    /* ---------- 过滤 chip ---------- */
+    .filters {
+      display: flex; flex-wrap: wrap; gap: 8px;
+      margin-top: 12px;
+    }
+    .chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px;
+      background: var(--slate-100); color: var(--slate-600);
+      border: 1px solid var(--slate-200);
+      font-size: 12px; font-weight: 600; cursor: pointer;
+      transition: background-color .15s, color .15s, border-color .15s;
+    }
+    .chip:hover { background: var(--slate-200); }
+    .chip.active {
+      background: var(--primary-900); color: #fff; border-color: var(--primary-900);
+    }
+    .chip .count {
+      background: rgba(15, 23, 42, 0.08);
+      color: inherit;
+      padding: 0 6px; border-radius: 999px;
+      font-size: 11px; font-weight: 700;
+    }
+    .chip.active .count { background: rgba(255, 255, 255, 0.18); }
+
+    /* ---------- 诊断卡片 ---------- */
+    .diag-list { display: flex; flex-direction: column; gap: 12px; }
+    .diag {
+      background: var(--white);
+      border: 1px solid var(--slate-200);
+      border-left: 4px solid var(--yellow-600);
+      border-radius: 10px;
+      padding: 14px 16px;
+      box-shadow: var(--shadow-sm);
+    }
+    .diag.level-Error { border-left-color: var(--red-600); }
+    .diag.level-Note  { border-left-color: var(--primary-600); }
+
+    .diag-head {
+      display: flex; justify-content: space-between; align-items: baseline;
+      gap: 12px; flex-wrap: wrap;
+    }
+    .diag-name {
+      font-weight: 700; color: var(--primary-700);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+    }
+    .diag-pos {
+      color: var(--slate-500);
+      font-size: 12px; font-weight: 500;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .diag-msg { margin-top: 6px; color: var(--slate-800); }
+
+    /* 代码片段块: 沿用 ResultView 控制台的深色 slate-900 风格,
+       与 Frontend 中的 "Console" 视觉保持一致. */
+    .code {
+      margin: 12px 0 0; padding: 12px 14px;
+      background: var(--slate-900); color: #e2e8f0;
+      border: 1px solid var(--slate-800); border-radius: 10px;
+      overflow: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12.5px; white-space: pre;
+      box-shadow: inset 0 1px 2px rgba(0,0,0,0.2);
+    }
+    .code .lineno {
+      color: var(--slate-500);
+      user-select: none; display: inline-block;
+      width: 4ch; margin-right: 12px; text-align: right;
+    }
+    .code .caret { color: #fbbf24; font-weight: 700; }
+
+    .notes {
+      margin-top: 12px; padding: 10px 12px;
+      background: var(--slate-50); border: 1px solid var(--slate-100);
+      border-radius: 8px;
+    }
+    .notes .note {
+      color: var(--slate-600); font-size: 12.5px; font-weight: 500;
+      margin-bottom: 4px;
+    }
+    .notes .note:before {
+      content: "note: "; color: var(--primary-700); font-weight: 700;
+    }
+
+    .empty {
+      color: var(--slate-400); padding: 48px;
+      text-align: center; font-style: italic; font-weight: 500;
+      background: var(--slate-50);
+      border: 1px dashed var(--slate-200);
+      border-radius: 12px;
+    }
+
+    /* ---------- 原始 JSON 折叠面板 ---------- */
+    details.raw { margin-top: 20px; }
+    details.raw summary {
+      cursor: pointer; color: var(--slate-500);
+      font-size: 12px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.08em;
+      padding: 6px 0;
+    }
+    details.raw summary:hover { color: var(--primary-700); }
+    details.raw pre {
+      margin-top: 8px; padding: 12px;
+      background: var(--slate-900); color: #e2e8f0;
+      border-radius: 10px;
+      max-height: 360px; overflow: auto;
+      font-size: 12px;
+    }
+
+    @media (max-width: 960px) {
+      main { grid-template-columns: 1fr; padding: 20px 16px 32px; }
+      .stats { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <nav class="nav">
+    <div class="nav-inner">
+      <div class="brand">
+        <div class="brand-badge">G</div>
+        <div>
+          <div class="brand-title">GJB8114 在线静态分析</div>
+          <div class="brand-sub">clang-tidy + libclang-tidy-gjb8114</div>
+        </div>
+      </div>
+      <div id="reqMeta" class="meta-chip" style="display:none">
+        <span class="label">Request:</span>
+        <span id="reqId"></span>
+      </div>
+    </div>
+  </nav>
+
+  <main>
+    <!-- 左栏: 文件 + 选项 + 提交 -->
+    <aside>
+      <div class="card">
+        <h2>1. 选择源文件</h2>
+        <label class="drop" id="drop">
+          <input type="file" id="filePicker" multiple
+                 accept=".c,.h,.cc,.cpp,.cxx,.hpp,.hxx" />
+          <div class="drop-icon" aria-hidden="true">
+            <!-- 简单上传图标, 避免引入外部图标库 -->
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+          </div>
+          <div class="drop-title">点击或拖拽文件至此处上传</div>
+          <div class="drop-hint">支持 .c .h .cc .cpp .cxx .hpp .hxx</div>
+        </label>
+        <ul class="file-list" id="fileList"></ul>
+      </div>
+
+      <div class="card">
+        <h2>2. 选项</h2>
+        <div class="field">
+          <label class="field-label" for="entry">入口文件 (可选)</label>
+          <input class="input" type="text" id="entry" placeholder="例如 test.c" />
+        </div>
+        <div class="field checkbox-row">
+          <input type="checkbox" id="keep" />
+          <label for="keep">保留服务端临时目录 (调试用)</label>
+        </div>
+      </div>
+
+      <div class="card" style="background: var(--slate-50);">
+        <button class="btn btn-primary btn-block" id="submitBtn" disabled>开始分析</button>
+        <div class="status" id="status">请先选择待分析的源文件</div>
+      </div>
+    </aside>
+
+    <!-- 右栏: 汇总 + 诊断列表 -->
+    <section>
+      <div class="card">
+        <div class="toolbar">
+          <h2>分析汇总</h2>
+          <div class="search">
+            <input id="search" type="text" placeholder="按检查名 / 消息 / 文件名过滤..." />
+          </div>
+        </div>
+        <div class="stats">
+          <div class="stat"><div class="k">问题总数</div><div class="v" id="stTotal">-</div></div>
+          <div class="stat warn"><div class="k">Warning</div><div class="v" id="stWarn">-</div></div>
+          <div class="stat err"><div class="k">Error</div><div class="v" id="stErr">-</div></div>
+          <div class="stat ok"><div class="k">检查项种类</div><div class="v" id="stKinds">-</div></div>
+        </div>
+        <div class="filters" id="filters"></div>
+      </div>
+
+      <div style="height: 16px"></div>
+
+      <div id="diagList" class="diag-list">
+        <div class="empty">上传文件并点击「开始分析」以查看结果</div>
+      </div>
+
+      <details class="raw">
+        <summary>查看服务端原始返回 (调试)</summary>
+        <pre id="raw"></pre>
+      </details>
+    </section>
+  </main>
+
+  <script>
+    // 当前选中的文件列表 (FileList 不可直接编辑, 因此用数组维护)
+    const state = {
+      files: [],
+      report: null,
+      filterCheck: null,
+      keyword: "",
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    // ---------- 文件选择 ----------
+    const drop = $("drop");
+    const picker = $("filePicker");
+    const fileList = $("fileList");
+    const submitBtn = $("submitBtn");
+    const statusEl = $("status");
+
+    function setStatus(text, kind) {
+      statusEl.className = "status" + (kind ? " " + kind : "");
+      statusEl.textContent = text || "";
+    }
+
+    function refreshFileList() {
+      fileList.innerHTML = "";
+      state.files.forEach((f, i) => {
+        const li = document.createElement("li");
+        const left = document.createElement("span");
+        left.innerHTML = `<span class="fname">${escapeHtml(f.name)}</span><span class="fsize">${formatSize(f.size)}</span>`;
+        const btn = document.createElement("button");
+        btn.className = "icon-btn";
+        btn.title = "移除";
+        btn.innerHTML = "&times;";
+        btn.onclick = () => { state.files.splice(i, 1); refreshFileList(); };
+        li.appendChild(left);
+        li.appendChild(btn);
+        fileList.appendChild(li);
+      });
+      submitBtn.disabled = state.files.length === 0;
+      if (state.files.length === 0) {
+        setStatus("请先选择待分析的源文件");
+      } else if (!state.report) {
+        setStatus(`已选择 ${state.files.length} 个文件, 准备就绪`);
+      }
+    }
+
+    function formatSize(bytes) {
+      if (bytes < 1024) return bytes + " B";
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+      return (bytes / 1024 / 1024).toFixed(2) + " MB";
+    }
+
+    function addFiles(list) {
+      for (const f of list) {
+        if (!state.files.some(x => x.name === f.name && x.size === f.size)) {
+          state.files.push(f);
+        }
+      }
+      refreshFileList();
+    }
+
+    picker.addEventListener("change", (e) => addFiles(e.target.files));
+    drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("dragover"); });
+    drop.addEventListener("dragleave", () => drop.classList.remove("dragover"));
+    drop.addEventListener("drop", (e) => {
+      e.preventDefault(); drop.classList.remove("dragover");
+      addFiles(e.dataTransfer.files);
+    });
+
+    // ---------- 提交分析 ----------
+    submitBtn.addEventListener("click", async () => {
+      const fd = new FormData();
+      state.files.forEach(f => fd.append("files", f));
+      const params = new URLSearchParams();
+      const entry = $("entry").value.trim();
+      if (entry) params.set("entry", entry);
+      if ($("keep").checked) params.set("keep", "true");
+
+      setStatus("分析中, 请稍候...");
+      submitBtn.disabled = true;
+      submitBtn.textContent = "正在分析...";
+
+      try {
+        const resp = await fetch("/analyze?" + params.toString(), { method: "POST", body: fd });
+        const text = await resp.text();
+        let data;
+        try { data = JSON.parse(text); } catch { data = { raw: text }; }
+        $("raw").textContent = JSON.stringify(data, null, 2);
+
+        if (!resp.ok) {
+          throw new Error(data && data.detail ? data.detail : `HTTP ${resp.status}`);
+        }
+        state.report = data.report;
+        if (data.request_id) {
+          $("reqMeta").style.display = "inline-flex";
+          $("reqId").textContent = data.request_id;
+        }
+        renderReport();
+        const rc = data.command ? data.command.returncode : "?";
+        setStatus(`完成. clang-tidy 退出码: ${rc}`, "ok");
+      } catch (err) {
+        setStatus("失败: " + (err && err.message ? err.message : String(err)), "error");
+      } finally {
+        submitBtn.disabled = state.files.length === 0;
+        submitBtn.textContent = "开始分析";
+      }
+    });
+
+    // ---------- 渲染 ----------
+    $("search").addEventListener("input", (e) => {
+      state.keyword = e.target.value.trim().toLowerCase();
+      renderReport();
+    });
+
+    function renderReport() {
+      const report = state.report;
+      const listEl = $("diagList");
+      if (!report) {
+        listEl.innerHTML = `<div class="empty">上传文件并点击「开始分析」以查看结果</div>`;
+        return;
+      }
+      const summary = report.summary || {};
+      $("stTotal").textContent = summary.total ?? 0;
+      $("stWarn").textContent  = (summary.by_level && summary.by_level.Warning) || 0;
+      $("stErr").textContent   = (summary.by_level && summary.by_level.Error) || 0;
+      $("stKinds").textContent = summary.by_check ? Object.keys(summary.by_check).length : 0;
+
+      const filters = $("filters");
+      filters.innerHTML = "";
+      const allChip = makeChip("全部", summary.total ?? 0, state.filterCheck === null);
+      allChip.onclick = () => { state.filterCheck = null; renderReport(); };
+      filters.appendChild(allChip);
+      const byCheck = summary.by_check || {};
+      Object.entries(byCheck)
+        .sort((a, b) => b[1] - a[1])
+        .forEach(([name, count]) => {
+          const chip = makeChip(name, count, state.filterCheck === name);
+          chip.onclick = () => {
+            state.filterCheck = state.filterCheck === name ? null : name;
+            renderReport();
+          };
+          filters.appendChild(chip);
+        });
+
+      const diagnostics = (report.diagnostics || []).filter(d => {
+        if (state.filterCheck && d.name !== state.filterCheck) return false;
+        if (state.keyword) {
+          const hay = (d.name + " " + d.message + " " + (d.location && d.location.file_path || "")).toLowerCase();
+          if (!hay.includes(state.keyword)) return false;
+        }
+        return true;
+      });
+
+      if (diagnostics.length === 0) {
+        listEl.innerHTML = `<div class="empty">没有匹配的诊断结果</div>`;
+        return;
+      }
+
+      listEl.innerHTML = "";
+      diagnostics.forEach(d => listEl.appendChild(renderDiag(d)));
+    }
+
+    function makeChip(label, count, active) {
+      const el = document.createElement("span");
+      el.className = "chip" + (active ? " active" : "");
+      el.innerHTML = `${escapeHtml(label)}<span class="count">${count}</span>`;
+      return el;
+    }
+
+    function renderDiag(d) {
+      const wrap = document.createElement("div");
+      wrap.className = "diag level-" + (d.level || "Warning");
+      const loc = d.location || {};
+      const posText = loc.file_path
+        ? `${shortenPath(loc.file_path)}:${loc.line ?? "?"}:${loc.column ?? "?"}`
+        : "";
+
+      const head = document.createElement("div");
+      head.className = "diag-head";
+      head.innerHTML = `<span class="diag-name">${escapeHtml(d.name || "")}</span>
+                        <span class="diag-pos">${escapeHtml(posText)}</span>`;
+      wrap.appendChild(head);
+
+      const msg = document.createElement("div");
+      msg.className = "diag-msg";
+      msg.textContent = d.message || "";
+      wrap.appendChild(msg);
+
+      if (loc.snippet) {
+        wrap.appendChild(renderSnippet(loc));
+      }
+
+      if (Array.isArray(d.notes) && d.notes.length) {
+        const box = document.createElement("div");
+        box.className = "notes";
+        d.notes.forEach(n => {
+          const nLoc = n.location || {};
+          const np = nLoc.file_path
+            ? ` (${shortenPath(nLoc.file_path)}:${nLoc.line ?? "?"}:${nLoc.column ?? "?"})`
+            : "";
+          const line = document.createElement("div");
+          line.className = "note";
+          line.textContent = (n.message || "") + np;
+          box.appendChild(line);
+          if (nLoc.snippet) box.appendChild(renderSnippet(nLoc));
+        });
+        wrap.appendChild(box);
+      }
+
+      return wrap;
+    }
+
+    function renderSnippet(loc) {
+      const pre = document.createElement("pre");
+      pre.className = "code";
+      const lineNo = loc.line != null ? String(loc.line).padStart(4) : "    ";
+      const codeLine = loc.snippet ?? "";
+      const col = Math.max(1, loc.column ?? 1);
+      const len = Math.max(1, loc.length ?? 1);
+      const caret = " ".repeat(col - 1) + "^" + "~".repeat(Math.max(0, len - 1));
+      pre.innerHTML =
+        `<span class="lineno">${escapeHtml(lineNo)}</span>${escapeHtml(codeLine)}\n` +
+        `<span class="lineno"></span><span class="caret">${escapeHtml(caret)}</span>`;
+      return pre;
+    }
+
+    function shortenPath(p) {
+      if (!p) return "";
+      const parts = p.split(/[\\/]/);
+      return parts.slice(-2).join("/");
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? "")
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+  </script>
+</body>
+</html>

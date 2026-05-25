@@ -1,0 +1,25 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+.venv/
+venv/
+env/
+
+.git/
+.gitignore
+.dockerignore
+
+Frontend/
+node_modules/
+
+.idea/
+.vscode/
+.trae/
+
+# 运行/调试产物
+fixes.yaml
+*.log
+build.sh
+test.c
