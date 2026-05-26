@@ -1,6 +1,6 @@
 set -eu
 
-PORT="${PORT:-8000}"
+PORT="${PORT:-8006}"
 CONTAINER_NAME="${CONTAINER_NAME:-ct8114}"
 IMAGE_NAME="${IMAGE_NAME:-ct8114:v1}"
 
@@ -9,5 +9,6 @@ docker run -d --restart=always \
   --name "$CONTAINER_NAME" \
   -p "${PORT}:${PORT}" \
   -e PORT="$PORT" \
+  -e CLANG_TIDY_CHECKS="gjb8114-*,-gjb8114-r-1-3-8,-gjb8114-r-1-7-3,-gjb8114-r-1-7-7" \
   "$IMAGE_NAME" \
   uvicorn server:app --host 0.0.0.0 --port "$PORT"

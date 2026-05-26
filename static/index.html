@@ -348,6 +348,81 @@
       border-radius: 12px;
     }
 
+    /* ---------- 模式切换 (项目库 / 直接上传) ---------- */
+    .mode-tabs {
+      display: flex; gap: 4px; padding: 4px;
+      background: var(--slate-100); border-radius: 10px;
+      margin-bottom: 16px;
+    }
+    .mode-tab {
+      flex: 1; padding: 8px 12px; border-radius: 8px;
+      background: transparent; border: 0; cursor: pointer;
+      font-size: 13px; font-weight: 600; color: var(--slate-600);
+      transition: background-color .15s, color .15s, box-shadow .15s;
+    }
+    .mode-tab:hover { color: var(--slate-900); }
+    .mode-tab.active {
+      background: var(--white); color: var(--primary-700);
+      box-shadow: var(--shadow-sm);
+    }
+    .mode-pane { display: none; }
+    .mode-pane.active { display: block; }
+
+    /* ---------- 项目列表 ---------- */
+    .proj-list {
+      list-style: none; padding: 0; margin: 0;
+      max-height: 360px; overflow: auto;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .proj-item {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 8px; padding: 10px 12px;
+      background: var(--white); border: 1px solid var(--slate-200);
+      border-radius: 8px; cursor: pointer;
+      transition: border-color .15s, background-color .15s;
+    }
+    .proj-item:hover { border-color: var(--primary-500); background: var(--primary-50); }
+    .proj-item.active {
+      border-color: var(--primary-700); background: var(--primary-50);
+      box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.15);
+    }
+    .proj-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .proj-name {
+      font-weight: 700; color: var(--slate-800); font-size: 13px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .proj-id {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px; color: var(--slate-400);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      max-width: 220px;
+    }
+    .proj-right { display: flex; align-items: center; gap: 6px; }
+    .badge {
+      display: inline-flex; align-items: center;
+      padding: 2px 8px; border-radius: 999px;
+      font-size: 10.5px; font-weight: 700; letter-spacing: 0.02em;
+    }
+    .badge-uni { background: var(--primary-100); color: var(--primary-800); }
+    .badge-local { background: var(--slate-200); color: var(--slate-700); }
+    .badge-count {
+      background: var(--slate-100); color: var(--slate-600);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .proj-actions {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 8px; margin-top: 8px;
+    }
+    .proj-refresh {
+      background: transparent; border: 0; padding: 4px 8px;
+      color: var(--slate-500); font-size: 12px; font-weight: 600; cursor: pointer;
+      border-radius: 6px;
+    }
+    .proj-refresh:hover { background: var(--slate-100); color: var(--primary-700); }
+    .proj-hint {
+      font-size: 12px; color: var(--slate-500); font-weight: 500;
+    }
+
     /* ---------- 原始 JSON 折叠面板 ---------- */
     details.raw { margin-top: 20px; }
     details.raw summary {
@@ -389,43 +464,86 @@
   </nav>
 
   <main>
-    <!-- 左栏: 文件 + 选项 + 提交 -->
+    <!-- 左栏: 模式 + 源 + 选项 + 提交 -->
     <aside>
-      <div class="card">
-        <h2>1. 选择源文件</h2>
-        <label class="drop" id="drop">
-          <input type="file" id="filePicker" multiple
-                 accept=".c,.h,.cc,.cpp,.cxx,.hpp,.hxx" />
-          <div class="drop-icon" aria-hidden="true">
-            <!-- 简单上传图标, 避免引入外部图标库 -->
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none"
-                 stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-              <polyline points="17 8 12 3 7 8"/>
-              <line x1="12" y1="3" x2="12" y2="15"/>
-            </svg>
+      <!-- 顶部模式切换: 项目库 (UniPortal + 本地) / 直接上传 -->
+      <div class="mode-tabs" role="tablist">
+        <button class="mode-tab active" id="tabProjects" type="button" role="tab">项目库</button>
+        <button class="mode-tab" id="tabUpload" type="button" role="tab">直接上传</button>
+      </div>
+
+      <!-- ============== 模式 A: 项目库 (UniPortal 共享 + 私有卷) ============== -->
+      <div class="mode-pane active" id="paneProjects">
+        <div class="card">
+          <div class="toolbar">
+            <h2>1. 选择项目</h2>
+            <button class="proj-refresh" id="refreshProjects" type="button">↻ 刷新</button>
           </div>
-          <div class="drop-title">点击或拖拽文件至此处上传</div>
-          <div class="drop-hint">支持 .c .h .cc .cpp .cxx .hpp .hxx</div>
-        </label>
-        <ul class="file-list" id="fileList"></ul>
+          <ul class="proj-list" id="projList">
+            <li class="proj-hint" id="projHint">正在加载项目列表...</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h2>2. 选项</h2>
+          <div class="field">
+            <label class="field-label" for="projEntry">入口文件 (可选, 项目内相对路径)</label>
+            <input class="input" type="text" id="projEntry" placeholder="例如 src/main.c (留空则分析全部源文件)" />
+          </div>
+          <div class="field checkbox-row">
+            <input type="checkbox" id="projSaveReport" checked />
+            <label for="projSaveReport">把诊断 JSON 落盘到本地工作区 _ct8114/last_report.json</label>
+          </div>
+          <div class="field checkbox-row">
+            <input type="checkbox" id="projKeep" />
+            <label for="projKeep">保留服务端沙盒目录 (调试用)</label>
+          </div>
+        </div>
+
+        <div class="card" style="background: var(--slate-50);">
+          <button class="btn btn-primary btn-block" id="projSubmitBtn" disabled>开始分析</button>
+          <div class="status" id="projStatus">请先选择项目</div>
+        </div>
       </div>
 
-      <div class="card">
-        <h2>2. 选项</h2>
-        <div class="field">
-          <label class="field-label" for="entry">入口文件 (可选)</label>
-          <input class="input" type="text" id="entry" placeholder="例如 test.c" />
+      <!-- ============== 模式 B: 直接上传 (兼容原有用法) ============== -->
+      <div class="mode-pane" id="paneUpload">
+        <div class="card">
+          <h2>1. 选择源文件</h2>
+          <label class="drop" id="drop">
+            <input type="file" id="filePicker" multiple
+                   accept=".c,.h,.cc,.cpp,.cxx,.hpp,.hxx" />
+            <div class="drop-icon" aria-hidden="true">
+              <!-- 简单上传图标, 避免引入外部图标库 -->
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+            </div>
+            <div class="drop-title">点击或拖拽文件至此处上传</div>
+            <div class="drop-hint">支持 .c .h .cc .cpp .cxx .hpp .hxx</div>
+          </label>
+          <ul class="file-list" id="fileList"></ul>
         </div>
-        <div class="field checkbox-row">
-          <input type="checkbox" id="keep" />
-          <label for="keep">保留服务端临时目录 (调试用)</label>
-        </div>
-      </div>
 
-      <div class="card" style="background: var(--slate-50);">
-        <button class="btn btn-primary btn-block" id="submitBtn" disabled>开始分析</button>
-        <div class="status" id="status">请先选择待分析的源文件</div>
+        <div class="card">
+          <h2>2. 选项</h2>
+          <div class="field">
+            <label class="field-label" for="entry">入口文件 (可选)</label>
+            <input class="input" type="text" id="entry" placeholder="例如 test.c" />
+          </div>
+          <div class="field checkbox-row">
+            <input type="checkbox" id="keep" />
+            <label for="keep">保留服务端临时目录 (调试用)</label>
+          </div>
+        </div>
+
+        <div class="card" style="background: var(--slate-50);">
+          <button class="btn btn-primary btn-block" id="submitBtn" disabled>开始分析</button>
+          <div class="status" id="status">请先选择待分析的源文件</div>
+        </div>
       </div>
     </aside>
 
@@ -697,6 +815,163 @@
         .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     }
+
+    // =================================================================
+    // 模式切换 + 项目库 (UniPortal 双源接入)
+    // =================================================================
+
+    // UniPortal 跳转时在 URL query 里带 portal_project_id, 子工具按此过滤可见项目.
+    // 用 sessionStorage 兜底: 即使页面内跳转/刷新丢了 query, 同一会话仍能复用.
+    function readPortalProjectId() {
+      const fromUrl = new URLSearchParams(window.location.search).get("portal_project_id");
+      if (fromUrl) {
+        sessionStorage.setItem("ct8114.portalProjectId", fromUrl);
+        return fromUrl;
+      }
+      return sessionStorage.getItem("ct8114.portalProjectId") || null;
+    }
+
+    const projState = {
+      projects: [],
+      selectedId: null,
+      uniportalMode: false,
+      portalProjectId: readPortalProjectId(),
+    };
+
+    const projHint = $("projHint");
+    const projList = $("projList");
+    const projSubmitBtn = $("projSubmitBtn");
+    const projStatusEl = $("projStatus");
+
+    function setProjStatus(text, kind) {
+      projStatusEl.className = "status" + (kind ? " " + kind : "");
+      projStatusEl.textContent = text || "";
+    }
+
+    function setMode(mode) {
+      const isProj = mode === "projects";
+      $("tabProjects").classList.toggle("active", isProj);
+      $("tabUpload").classList.toggle("active", !isProj);
+      $("paneProjects").classList.toggle("active", isProj);
+      $("paneUpload").classList.toggle("active", !isProj);
+    }
+
+    $("tabProjects").addEventListener("click", () => setMode("projects"));
+    $("tabUpload").addEventListener("click", () => setMode("upload"));
+
+    function renderProjects() {
+      projList.innerHTML = "";
+      if (projState.projects.length === 0) {
+        const li = document.createElement("li");
+        li.className = "proj-hint";
+        li.textContent = projState.uniportalMode
+          ? "尚无项目. 请先在 UniPortal 上传, 或在「直接上传」中提交文件."
+          : "尚无项目. 请切换到「直接上传」提交文件 (集成模式未启用).";
+        projList.appendChild(li);
+        projSubmitBtn.disabled = true;
+        setProjStatus("尚无可分析的项目");
+        return;
+      }
+      projState.projects.forEach(p => {
+        const li = document.createElement("li");
+        li.className = "proj-item" + (p.project_id === projState.selectedId ? " active" : "");
+        const meta = document.createElement("div");
+        meta.className = "proj-meta";
+        meta.innerHTML = `<span class="proj-name">${escapeHtml(p.project_name || p.project_id)}</span>
+                          <span class="proj-id" title="${escapeHtml(p.project_id)}">${escapeHtml(p.project_id)}</span>`;
+        const right = document.createElement("div");
+        right.className = "proj-right";
+        const srcCls = p.source === "uniportal" ? "badge-uni" : "badge-local";
+        const srcLabel = p.source === "uniportal" ? "UniPortal" : "本地";
+        right.innerHTML = `<span class="badge ${srcCls}">${srcLabel}</span>
+                           <span class="badge badge-count">${p.file_count} 文件</span>`;
+        li.appendChild(meta);
+        li.appendChild(right);
+        li.addEventListener("click", () => {
+          projState.selectedId = p.project_id;
+          renderProjects();
+          setProjStatus(`已选择项目 ${p.project_name || p.project_id}`);
+        });
+        projList.appendChild(li);
+      });
+      projSubmitBtn.disabled = !projState.selectedId;
+    }
+
+    async function loadProjects(autoSelectId) {
+      try {
+        const url = projState.portalProjectId
+          ? "/projects?portal_project_id=" + encodeURIComponent(projState.portalProjectId)
+          : "/projects";
+        const resp = await fetch(url);
+        const data = await resp.json();
+        projState.projects = Array.isArray(data.projects) ? data.projects : [];
+        projState.uniportalMode = !!data.uniportal_mode;
+        if (autoSelectId && projState.projects.some(p => p.project_id === autoSelectId)) {
+          projState.selectedId = autoSelectId;
+        } else if (!projState.projects.some(p => p.project_id === projState.selectedId)) {
+          projState.selectedId = null;
+        }
+        renderProjects();
+        if (projState.projects.length > 0 && !projState.selectedId) {
+          setProjStatus(`共 ${projState.projects.length} 个项目, 请选择`);
+        }
+      } catch (err) {
+        projHint.textContent = "加载项目列表失败: " + (err && err.message ? err.message : err);
+      }
+    }
+
+    $("refreshProjects").addEventListener("click", () => loadProjects(projState.selectedId));
+
+    projSubmitBtn.addEventListener("click", async () => {
+      if (!projState.selectedId) return;
+      const params = new URLSearchParams();
+      const entry = $("projEntry").value.trim();
+      if (entry) params.set("entry", entry);
+      params.set("keep", $("projKeep").checked ? "true" : "false");
+      params.set("save_report", $("projSaveReport").checked ? "true" : "false");
+
+      setProjStatus("分析中, 请稍候 (项目级分析可能耗时较长)...");
+      projSubmitBtn.disabled = true;
+      projSubmitBtn.textContent = "正在分析...";
+
+      try {
+        const url = `/projects/${encodeURIComponent(projState.selectedId)}/analyze?` + params.toString();
+        const resp = await fetch(url, { method: "POST" });
+        const text = await resp.text();
+        let data;
+        try { data = JSON.parse(text); } catch { data = { raw: text }; }
+        $("raw").textContent = JSON.stringify(data, null, 2);
+        if (!resp.ok) {
+          throw new Error(data && data.detail ? data.detail : `HTTP ${resp.status}`);
+        }
+        state.report = data.report;
+        if (data.request_id) {
+          $("reqMeta").style.display = "inline-flex";
+          $("reqId").textContent = data.request_id;
+        }
+        renderReport();
+        const rc = data.command ? data.command.returncode : "?";
+        const saved = data.saved_report ? ` · 已保存至 ${data.saved_report}` : "";
+        setProjStatus(`完成. clang-tidy 退出码: ${rc}${saved}`, "ok");
+      } catch (err) {
+        setProjStatus("失败: " + (err && err.message ? err.message : String(err)), "error");
+      } finally {
+        projSubmitBtn.disabled = !projState.selectedId;
+        projSubmitBtn.textContent = "开始分析";
+      }
+    });
+
+    // ---------- 启动: 加载项目列表 + 解析 URL ?project=xxx 自动选中 ----------
+    // UniPortal 工具中心跳转过来时, 会在 URL 上带 ?project=<item_id>
+    (function bootstrap() {
+      const url = new URL(window.location.href);
+      const targetId = url.searchParams.get("project");
+      loadProjects(targetId);
+      if (targetId) {
+        // URL 指定了项目, 默认就停在项目模式
+        setMode("projects");
+      }
+    })();
   </script>
 </body>
 </html>
