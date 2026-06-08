@@ -172,16 +172,22 @@ def _build_item_index() -> Dict[str, Path]:
 
 
 def _resolve_project_path(project_id: str) -> Path:
-    """先查本工具私有卷, 再查共享卷. 找不到统一抛 404."""
+    """优先共享卷, 再查私有卷. 找不到统一抛 404.
+
+    优先级反过来是为了避免私有卷里的"空壳目录"遮挡: 上次分析时
+    把报告写到 LOCAL_WORKSPACES_DIR/{item_id}/_ct8114/, 会留下一个
+    没有源码的同名空壳; 先查私有就会拿到这个空壳, 导致 "没有可分析的源文件".
+    UniPortal item_id 是纯 UUID, 跟未来私有上传的命名 (proj_xxxx) 不冲突.
+    """
 
     pid = _safe_project_id(project_id)
-    local = LOCAL_WORKSPACES_DIR / pid
-    if local.is_dir():
-        return local
     if UNIPORTAL_MODE:
         item = _build_item_index().get(pid)
         if item and item.is_dir():
             return item
+    local = LOCAL_WORKSPACES_DIR / pid
+    if local.is_dir():
+        return local
     raise HTTPException(status_code=404, detail=f"项目 {pid!r} 未找到")
 
 
@@ -530,7 +536,11 @@ def analyze_project(
 
         if save_report:
             try:
-                out_dir = LOCAL_WORKSPACES_DIR / project_id / "_ct8114"
+                # 写到 LOCAL_WORKSPACES_DIR/_reports/{project_id}/ 而不是顶层
+                # {project_id}/_ct8114/. 顶层 _reports/ 以 _ 开头, 被 list_projects
+                # 的扫描逻辑跳过, 不会再被错误识别为 "项目"; 也不会形成空壳目录
+                # 遮挡 _resolve_project_path 对共享卷的查找.
+                out_dir = LOCAL_WORKSPACES_DIR / "_reports" / project_id
                 out_dir.mkdir(parents=True, exist_ok=True)
                 (out_dir / "last_report.json").write_text(
                     json.dumps(payload, ensure_ascii=False, indent=2),

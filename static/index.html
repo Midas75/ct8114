@@ -89,7 +89,6 @@
       font-size: 18px; font-weight: 700; letter-spacing: -0.01em;
       color: var(--slate-900);
     }
-    .brand-sub { color: var(--slate-500); font-size: 12px; margin-top: 2px; font-weight: 500; }
     .meta-chip {
       display: inline-flex; align-items: center; gap: 8px;
       padding: 6px 12px; border-radius: 999px;
@@ -104,6 +103,10 @@
       padding: 32px 24px 48px;
       display: grid; grid-template-columns: 360px 1fr; gap: 28px;
     }
+    /* grid 子项默认 min-width:auto, 长代码/长路径会撑破列宽导致右栏内容溢出视口;
+       min-width:0 允许子项收缩, 配合 .code 的 overflow:auto 让长行横向滚动而不溢出 */
+    main > aside, main > section { min-width: 0; }
+    .diag { min-width: 0; overflow-wrap: anywhere; }
 
     /* ---------- 卡片 (UploadView 中的 rounded-xl + shadow-sm + slate 边框) ---------- */
     .card {
@@ -453,7 +456,6 @@
         <div class="brand-badge">G</div>
         <div>
           <div class="brand-title">GJB8114 在线静态分析</div>
-          <div class="brand-sub">clang-tidy + libclang-tidy-gjb8114</div>
         </div>
       </div>
       <div id="reqMeta" class="meta-chip" style="display:none">
@@ -489,14 +491,6 @@
           <div class="field">
             <label class="field-label" for="projEntry">入口文件 (可选, 项目内相对路径)</label>
             <input class="input" type="text" id="projEntry" placeholder="例如 src/main.c (留空则分析全部源文件)" />
-          </div>
-          <div class="field checkbox-row">
-            <input type="checkbox" id="projSaveReport" checked />
-            <label for="projSaveReport">把诊断 JSON 落盘到本地工作区 _ct8114/last_report.json</label>
-          </div>
-          <div class="field checkbox-row">
-            <input type="checkbox" id="projKeep" />
-            <label for="projKeep">保留服务端沙盒目录 (调试用)</label>
           </div>
         </div>
 
@@ -552,8 +546,11 @@
       <div class="card">
         <div class="toolbar">
           <h2>分析汇总</h2>
-          <div class="search">
-            <input id="search" type="text" placeholder="按检查名 / 消息 / 文件名过滤..." />
+          <div style="display:flex; gap:10px; align-items:center;">
+            <div class="search">
+              <input id="search" type="text" placeholder="按检查名 / 消息 / 文件名过滤..." />
+            </div>
+            <button class="btn btn-ghost" id="exportBtn" type="button" disabled>导出 JSON</button>
           </div>
         </div>
         <div class="stats">
@@ -585,6 +582,10 @@
       report: null,
       filterCheck: null,
       keyword: "",
+      // 导出用: 保存最近一次分析的完整返回 + 项目信息
+      lastResult: null,
+      lastProjectId: null,
+      lastProjectName: null,
     };
 
     const $ = (id) => document.getElementById(id);
@@ -671,6 +672,9 @@
           throw new Error(data && data.detail ? data.detail : `HTTP ${resp.status}`);
         }
         state.report = data.report;
+        state.lastResult = data;
+        state.lastProjectId = null;
+        state.lastProjectName = "直接上传";
         if (data.request_id) {
           $("reqMeta").style.display = "inline-flex";
           $("reqId").textContent = data.request_id;
@@ -692,9 +696,35 @@
       renderReport();
     });
 
+    // ---------- 导出当前分析结果为 JSON ----------
+    $("exportBtn").addEventListener("click", () => {
+      if (!state.lastResult) return;
+      const data = state.lastResult;
+      const payload = {
+        project_id: state.lastProjectId,
+        project_name: state.lastProjectName,
+        exported_at: new Date().toISOString(),
+        request_id: data.request_id || null,
+        command: data.command || null,   // clang-tidy 退出码 / stdout / stderr
+        report: data.report || null,     // 诊断汇总 + 明细
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      const safe = String(state.lastProjectName || state.lastProjectId || "report")
+        .replace(/[^\w.-]+/g, "_");
+      a.download = `ct8114_${safe}_${Date.now()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(a.href);
+    });
+
     function renderReport() {
       const report = state.report;
       const listEl = $("diagList");
+      const exportBtn = $("exportBtn");
+      if (exportBtn) exportBtn.disabled = !report;
       if (!report) {
         listEl.innerHTML = `<div class="empty">上传文件并点击「开始分析」以查看结果</div>`;
         return;
@@ -927,8 +957,7 @@
       const params = new URLSearchParams();
       const entry = $("projEntry").value.trim();
       if (entry) params.set("entry", entry);
-      params.set("keep", $("projKeep").checked ? "true" : "false");
-      params.set("save_report", $("projSaveReport").checked ? "true" : "false");
+      // save_report / keep 选项已从 UI 移除, 用后端默认值 (落盘报告=true, 保留沙盒=false)
 
       setProjStatus("分析中, 请稍候 (项目级分析可能耗时较长)...");
       projSubmitBtn.disabled = true;
@@ -945,6 +974,10 @@
           throw new Error(data && data.detail ? data.detail : `HTTP ${resp.status}`);
         }
         state.report = data.report;
+        state.lastResult = data;
+        state.lastProjectId = projState.selectedId;
+        const _proj = projState.projects.find(p => p.project_id === projState.selectedId);
+        state.lastProjectName = _proj ? _proj.project_name : projState.selectedId;
         if (data.request_id) {
           $("reqMeta").style.display = "inline-flex";
           $("reqId").textContent = data.request_id;
